@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vendas</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .item-row { border-bottom: 1px solid #eee; padding: 12px 0; }
+        .total { font-size: 1.5rem; font-weight: bold; }
+    </style>
+</head>
+<body class="bg-light">
+
+<div class="container mt-5">
+    <div class="card shadow-sm">
+        <div class="card-header bg-secondary text-white inline">
+            <h4 class="mb-2">Nova Venda</h4>
+            <button class="btn btn-info btn-sm" data-bs-toggle="modal" data-bs-target="#modalEstoque">
+                Consultar estoque
+            </button>
+        </div>
+        <div class="card-body">
+
+            <div class="row mb-4">
+                <div class="col-md-6">
+                    <label class="form-label fw-bold">👥 Cliente</label>
+                    <select id="cliente" class="form-select">
+                        <!-- Clientes serão carregados aqui -->
+                    </select>
+                </div>
+            </div>
+
+            <h5 class="mb-3">📦 Itens</h5>
+            <div id="itens-container" class="mb-3"></div>
+
+            <button class="btn btn-outline-primary mb-3" onclick="adicionarItem()">
+                Adicionar Produto
+            </button>
+
+             <!-- Tipo de pagamento -->
+             <div class="row mb-4">
+                <div class="col-md-6">
+                    <label class="form-label fw-bold">💳 Tipo de Pagamento</label>
+                    <select id="tipo-pagamento" class="form-select">
+                        <option value="pix">PIX</option>
+                        <option value="credito">Crédito</option>
+                        <option value="debito">Débito</option>
+                        <option value="dinheiro">Dinheiro</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center mt-4">
+                <h4 class="mb-0">Total: R$ <span id="total">0,00</span></h4>
+                <button class="btn btn-success btn-lg" onclick="finalizarVenda()">
+                    Pagar
+                </button>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<!-- Modal Estoque -->
+<div class="modal fade" id="modalEstoque" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">📦 Estoque de Produtos</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <table class="table table-sm table-hover">
+                    <thead class="table-light">
+                        <tr>
+                            <th>ID</th>
+                            <th>Produto</th>
+                            <th>Preço</th>
+                            <th>Estoque</th>
+                        </tr>
+                    </thead>
+                    <tbody id="estoque-tbody"></tbody>
+                </table>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">❌ Fechar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+let itens = [];
+let itemIndex = 0;
+
+/* ---------- INICIALIZAÇÃO E DELEGAÇÃO DE EVENTOS ---------- */
+$(document).ready(() => {
+    inicializarClienteSelect();
+    adicionarItem(); // primeiro item vazio
+    carregarEstoqueModal();
+
+    // Atualiza o subtotal ao alterar a quantidade
+    $('#itens-container').on('input', '.qty', function() {
+        calcularSubtotal($(this).data('index'));
+    });
+});
+
+/* ---------- CLIENTE ---------- */
+function inicializarClienteSelect() {
+    const $cliente = $('#cliente');
+    $.ajax({
+        url: '/api/clientes',
+        method: 'GET',
+        success: function(data) {
+            data.forEach(cliente => {
+                $cliente.append(new Option(cliente.NomeCliente, cliente.id_cliente));
+            });
+        }
+    });
+}
+
+/* ---------- PRODUTO ---------- */
+let produtos = [];  // Variável global para armazenar os produtos
+
+/* ---------- PRODUTO ---------- */
+function adicionarItem(produto = null) {
+    const index = itemIndex++;
+    const div = $(`
+        <div class="item-row row g-2 align-items-center" data-index="${index}">
+            <div class="col-md-5">
+                <select class="form-select produto" data-index="${index}">
+                    <option value="">Selecione um Produto</option>
+                    <!-- Produtos serão carregados aqui -->
+                </select>
+            </div>
+            <div class="col-md-2">
+                <input type="number" class="form-control qty" data-index="${index}" min="1" value="1" placeholder="Qtd">
+            </div>
+            <div class="col-md-2">
+                <input type="text" class="form-control preco" data-index="${index}" readonly placeholder="Preço">
+            </div>
+            <div class="col-md-2">
+                <input type="text" class="form-control subtotal" data-index="${index}" readonly placeholder="Subtotal">
+            </div>
+            <div class="col-md-1">
+                <button class="btn btn-danger btn-sm" title="Remover" onclick="removerItem(this)">X</button>
+            </div>
+        </div>
+    `);
+
+    $('#itens-container').append(div);
+
+    const $select = div.find('.produto');
+
+    // Carregar produtos na opção do select
+    $.ajax({
+        url: '/api/produtos',
+        method: 'GET',
+        success: function(data) {
+            produtos = data; // Armazena os dados dos produtos na variável global
+            data.forEach(produto => {
+                $select.append(new Option(`${produto.NomeProduto} (R$ ${produto.Preco}) - Estoque: ${produto.Quantidade}`, produto.id_prod));
+            });
+        }
+    });
+
+    // Quando um produto é selecionado, preencher preço e calcular subtotal
+    $select.on('change', function () {
+        const produtoId = $(this).val();
+        const produto = produtos.find(p => p.id_prod == produtoId);  // Usando a variável global 'produtos'
+        if (produto) {
+            div.find('.preco').val(produto.Preco);
+            calcularSubtotal(index);
+        }
+    });
+}
+/* Remove linha */
+function removerItem(btn) {
+    const $row = $(btn).closest('.item-row');
+    $row.remove();
+    atualizarTotal();
+}
+
+/* Calcula subtotal */
+function calcularSubtotal(index) {
+    const $row = $(`.item-row[data-index="${index}"]`);
+    const qty = parseFloat($row.find('.qty').val()) || 0;
+    const preco = parseFloat($row.find('.preco').val()) || 0;
+    const subtotal = qty * preco;
+    $row.find('.subtotal').val(subtotal.toFixed(2));
+    atualizarTotal();
+}
+
+/* Atualiza total geral */
+function atualizarTotal() {
+    let total = 0;
+    $('.subtotal').each(function () {
+        total += parseFloat($(this).val()) || 0;
+    });
+    $('#total').text(total.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+}
+
+/* ---------- FINALIZAR VENDA ---------- */
+function finalizarVenda() {
+    const cliente_id = $('#cliente').val();
+    if (!cliente_id) return alert('Selecione um cliente');
+
+    const itens = [];
+    $('.item-row').each(function () {
+        const $row = $(this);
+        const $select = $row.find('.produto');
+        const produto_id = $select.val();
+        const quantidade = parseInt($row.find('.qty').val()) || 0;
+        const preco = parseFloat($row.find('.preco').val()) || 0;
+
+        if (produto_id && quantidade > 0 && preco > 0) {
+            itens.push({ produto_id: parseInt(produto_id), quantidade, preco });
+        }
+    });
+
+    if (itens.length === 0) return alert('Adicione pelo menos um produto');
+
+    $.post('/api/vendas', { cliente_id, itens })
+        .done(res => {
+            if (res.success) {
+                alert(`Venda #${res.venda_id} registrada com sucesso!`);
+                location.reload();
+            } else {
+                alert('Erro: ' + (res.error || 'Desconhecido'));
+            }
+        })
+        .fail(() => alert('Erro de comunicação com o servidor'));
+}
+
+/* ---------- ESTOQUE MODAL ---------- */
+function carregarEstoqueModal() {
+    $.get('/api/produtos/todos')
+        .done(data => {
+            const $tbody = $('#estoque-tbody').empty();
+            data.forEach(p => {
+                const classe = p.Quantidade <= 5 ? 'text-danger' : '';
+                $tbody.append(`
+                    <tr>
+                        <td>${p.id_prod}</td>
+                        <td>${p.NomeProduto}</td>
+                        <td>R$ ${Number(p.Preco).toFixed(2)}</td>
+                        <td class="${classe}">${p.Quantidade}</td>
+                    </tr>
+                `);
+            });
+        })
+        .fail(() => $('#estoque-tbody').html('<tr><td colspan="4">Erro ao carregar</td></tr>'));
+}
+</script>
+
+</body>
+</html>
